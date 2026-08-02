@@ -1,0 +1,350 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+local Animals = require(ReplicatedStorage:WaitForChild("Datas"):WaitForChild("Animals"))
+local Notif = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("NotificationController"))
+
+local ZOOM_DISTANCE = 40
+local cameraLockConnection
+local scriptEnabled = false
+local debounce = false
+
+-- =============================================================================
+-- GAME MECHANICS FUNCTIONS
+-- =============================================================================
+
+local function startCameraLock(hrp, distance)
+    if not hrp then return end
+    camera.CameraType = Enum.CameraType.Scriptable
+    if cameraLockConnection then cameraLockConnection:Disconnect() end
+
+    cameraLockConnection = RunService.RenderStepped:Connect(function()
+        if not hrp or not hrp.Parent then return end
+        local offset = -hrp.CFrame.LookVector * distance + Vector3.new(0, 5, 0)
+        local pos = hrp.Position + offset
+        camera.CFrame = CFrame.new(pos, hrp.Position)
+    end)
+end
+
+local function stopCameraLock()
+    if cameraLockConnection then
+        cameraLockConnection:Disconnect()
+        cameraLockConnection = nil
+    end
+end
+
+local function getMyBasePosition()
+    local plots = workspace:FindFirstChild("Plots")
+    if not plots then return nil end
+
+    for _, plot in ipairs(plots:GetChildren()) do
+        if plot:IsA("Model") then
+            local label = plot:FindFirstChild("PlotSign") and plot.PlotSign:FindFirstChild("SurfaceGui") and plot.PlotSign.SurfaceGui:FindFirstChild("Frame") and plot.PlotSign.SurfaceGui.Frame:FindFirstChild("TextLabel")
+            if label then
+                local owner = label.Text:match("(.+)'s Base")
+                if owner == player.Name or owner == player.DisplayName then
+                    local spawn = plot:FindFirstChild("Spawn")
+                    return spawn and spawn.Position or plot:GetPivot().Position
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function getChar()
+    local char = player.Character
+    if not char then return end
+    return char, char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getFormattedItem(itemName, rarity)
+    if rarity == "Secret" then return string.format("<zebra>%s</zebra>", itemName)
+    elseif rarity == "Rare" then return string.format('<font color="#0083ab">%s</font>', itemName)
+    elseif rarity == "Common" then return string.format('<font color="#00ab28">%s</font>', itemName)
+    elseif rarity == "Epic" then return string.format('<font color="#8600ab">%s</font>', itemName)
+    elseif rarity == "Legendary" then return string.format('<font color="#fbff00">%s</font>', itemName)
+    elseif rarity == "Mythic" then return string.format('<font color="#ff2a2a">%s</font>', itemName)
+    elseif rarity == "Brainrot God" then return string.format("<rainbow>%s</rainbow>", itemName)
+    elseif rarity == "OG" then return string.format("<og>%s</og>", itemName)
+    end
+    return itemName
+end
+
+local function runSequence()
+    if debounce or not scriptEnabled then return end
+    debounce = true
+
+    task.spawn(function()
+        local stolenItem = player:GetAttribute("StealingIndex")
+        local rarity = "Unknown"
+
+        if stolenItem and Animals[stolenItem] then
+            rarity = Animals[stolenItem].Rarity or "Unknown"
+        end
+
+        -- 2 Second delay before executing teleport sequence
+        task.wait(2)
+        if not scriptEnabled then debounce = false; return end
+
+        local base = getMyBasePosition()
+        local char, _, hrp = getChar()
+
+        if hrp and scriptEnabled then startCameraLock(hrp, ZOOM_DISTANCE) end
+        task.wait(0.1)
+
+        if hrp and base and char and scriptEnabled then
+            local oldParent = hrp.Parent
+            hrp.CFrame = CFrame.new(base + Vector3.new(0, 3, 0))
+            hrp.Parent = nil
+            task.wait(0.05)
+            hrp.Parent = oldParent
+        end
+
+        task.wait(0.25)
+
+        if stolenItem and scriptEnabled then
+            local formattedName = getFormattedItem(stolenItem, rarity)
+            Notif:Notify("You stole " .. formattedName, 5, "Sounds.Sfx.Success")
+        end
+
+        task.wait(0.1)
+
+        if hrp and scriptEnabled then
+            hrp.CFrame = CFrame.new(0, -500, 0)
+            hrp.Parent = nil
+        end
+
+        task.wait()
+        stopCameraLock()
+
+        if stolenItem and scriptEnabled then
+            player:Kick("You stole a " .. rarity .. " " .. stolenItem .. " love you bbg (from k30.")
+        end
+
+        debounce = false
+    end)
+end
+
+player:GetAttributeChangedSignal("Stealing"):Connect(function()
+    if player:GetAttribute("Stealing") == true and scriptEnabled then
+        runSequence()
+    end
+end)
+
+-- =============================================================================
+-- SEZER BYPASS STEAL UI DESIGN (COMPACT, ANIMATED & DRAGGABLE)
+-- =============================================================================
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "StarillusiomBypassUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+-- Main Frame Container
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 210, 0, 100)
+mainFrame.Position = UDim2.new(0.5, -105, 0.5, -50)
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = false
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = mainFrame
+
+-- Dynamic Glow Effect
+local shadowFrame = Instance.new("Frame")
+shadowFrame.Size = UDim2.new(1, 16, 1, 16)
+shadowFrame.Position = UDim2.new(0, -8, 0, -8)
+shadowFrame.BackgroundColor3 = Color3.fromRGB(0, 102, 255)
+shadowFrame.BackgroundTransparency = 0.85
+shadowFrame.BorderSizePixel = 0
+shadowFrame.ZIndex = 0
+shadowFrame.Parent = mainFrame
+
+local shadowCorner = Instance.new("UICorner")
+shadowCorner.CornerRadius = UDim.new(0, 18)
+shadowCorner.Parent = shadowFrame
+
+-- Gradient Border
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Thickness = 2
+mainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+mainStroke.Parent = mainFrame
+
+local strokeGradient = Instance.new("UIGradient")
+strokeGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(15, 25, 45)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 140, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 25, 45))
+})
+strokeGradient.Rotation = 45
+strokeGradient.Parent = mainStroke
+
+-- Animated Border Pulse Loop
+task.spawn(function()
+    while true do
+        TweenService:Create(strokeGradient, TweenInfo.new(2, Enum.EasingStyle.Linear), {Rotation = strokeGradient.Rotation + 360}):Play()
+        task.wait(2)
+    end
+end)
+
+-- Header Title
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, 0, 0, 36)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Starillusion bypass steal"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 14
+titleLabel.Parent = mainFrame
+
+local titleGradient = Instance.new("UIGradient")
+titleGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 192, 203))
+})
+titleGradient.Parent = titleLabel
+
+-- Interaction Button
+local actionButton = Instance.new("TextButton")
+actionButton.Size = UDim2.new(0, 174, 0, 38)
+actionButton.Position = UDim2.new(0.5, -87, 0, 48)
+actionButton.BackgroundColor3 = Color3.fromRGB(0, 102, 255)
+actionButton.Text = "Start Instasteal"
+actionButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+actionButton.Font = Enum.Font.GothamBold
+actionButton.TextSize = 12
+actionButton.AutoButtonColor = false
+actionButton.Parent = mainFrame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 10)
+btnCorner.Parent = actionButton
+
+local btnGradient = Instance.new("UIGradient")
+btnGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 192, 203)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 192, 203))
+})
+btnGradient.Parent = actionButton
+
+-- Entrance Spring Animation
+mainFrame.Size = UDim2.new(0, 0, 0, 0)
+shadowFrame.BackgroundTransparency = 1
+
+TweenService:Create(mainFrame, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 210, 0, 100)}):Play()
+TweenService:Create(shadowFrame, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {BackgroundTransparency = 0.85}):Play()
+
+-- =============================================================================
+-- DRAGGABLE LOGIC
+-- =============================================================================
+
+local dragging = false
+local dragInput, dragStart, startPos
+
+local function updateDrag(input)
+    local delta = input.Position - dragStart
+    mainFrame.Position = UDim2.new(
+        startPos.X.Scale,
+        startPos.X.Offset + delta.X,
+        startPos.Y.Scale,
+        startPos.Y.Offset + delta.Y
+    )
+end
+
+mainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+mainFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        updateDrag(input)
+    end
+end)
+
+-- =============================================================================
+-- INTERACTION ANIMATIONS & TOGGLE LOGIC
+-- =============================================================================
+
+actionButton.MouseEnter:Connect(function()
+    local scaleGoal = {Size = UDim2.new(0, 180, 0, 40), Position = UDim2.new(0.5, -90, 0, 47)}
+    TweenService:Create(actionButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), scaleGoal):Play()
+    
+    if not scriptEnabled then
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 140, 255), BackgroundTransparency = 0.75}):Play()
+    else
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 60, 180), BackgroundTransparency = 0.75}):Play()
+    end
+end)
+
+actionButton.MouseLeave:Connect(function()
+    local scaleGoal = {Size = UDim2.new(0, 174, 0, 38), Position = UDim2.new(0.5, -87, 0, 48)}
+    TweenService:Create(actionButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), scaleGoal):Play()
+    
+    if not scriptEnabled then
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 102, 255), BackgroundTransparency = 0.85}):Play()
+    else
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 40, 120), BackgroundTransparency = 0.85}):Play()
+    end
+end)
+
+actionButton.Activated:Connect(function()
+    scriptEnabled = not scriptEnabled
+    
+    -- Visual update sequence with spring click effect
+    if scriptEnabled then
+        actionButton.Text = "Cancel"
+        
+        btnGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 192, 203)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 192, 203))
+        })
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 140, 255)}):Play()
+        
+        if player:GetAttribute("Stealing") == true then
+            runSequence()
+        end
+    else
+        scriptEnabled = false
+        stopCameraLock()
+        actionButton.Text = "Start Instasteal"
+        
+        btnGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 140, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 60, 180))
+        })
+        TweenService:Create(shadowFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(0, 102, 255)}):Play()
+    end
+    
+    -- Punchy physical click spring animation
+    actionButton.Size = UDim2.new(0, 164, 0, 34)
+    actionButton.Position = UDim2.new(0.5, -82, 0, 50)
+    TweenService:Create(actionButton, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 174, 0, 38), Position = UDim2.new(0.5, -87, 0, 48)}):Play()
+end)
